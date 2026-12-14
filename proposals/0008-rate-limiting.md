@@ -446,7 +446,7 @@ install(MicrometerMetrics) {
 
 An app can exceed an API’s request quota when it sends several requests to it at once. The client `RateLimit` plugin lets the app control how often it sends requests and choose if a request should wait or fail when the limit is reached. It also honors response headers such as `Retry-After` by delaying further requests to the same origin.
 
-The new `ktor-client-rate-limit` module provides the client `RateLimit` plugin. It uses the shared rate limiter API, and its configuration allows setting a global provider, creating providers that individual requests select, and delaying requests based on hints from the server.
+The new `ktor-client-rate-limit` module provides the client `RateLimit` plugin. The plugin uses the shared limiter API, supports a global provider and server cooldowns, and lets requests select providers created with `HttpClient.rateLimit`.
 
 ```kotlin
 @KtorDsl
