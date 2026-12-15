@@ -68,7 +68,7 @@ Pain points:
 Outline:
 
 - **Shared core:** Move the rate limiter API and shared code into a module that both client and server plugins can use.
-- **Provider setup:** Apply rate limit providers to routes the same way as typed `Authentication` providers.
+- **Provider setup:** Rate limit providers can be applied to routes the same way as typed `Authentication` providers do.
 - **Refill policies:** Keep the current full refill policy and add gradual refills.
 - **Stats API for the Server:** Let each rate limiter expose its current state and add Micrometer metrics support to track use over time. Ktor users can also subscribe to rate limiting events to store their own stats.
 - **Time handling:** Use `kotlin.time` types and a monotonic time source to measure elapsed time, with support for fake time in tests.
@@ -98,7 +98,7 @@ The `snapshot` method reads the limiter's current quota without consuming tokens
 
 The types in this section live in the `io.ktor.ratelimit` package in the shared `ktor-rate-limit` module.
 
-`RateLimitName` labels a provider for diagnostics. On the server, it labels providers in rate limit events and metrics; on the client, it identifies the provider in `RateLimitRejectedException`. It is not used to select providers or look them up. Provider names are optional: when omitted, Ktor generates a unique name for the server or client, such as `server-rate-limit-1` or `client-rate-limit-1`. Explicit names must be unique within that server or client. `RateLimitName.global` is reserved for the global provider. The old server `RateLimitName` is deprecated; the `rateLimit` functions that create providers on the server and client take an optional `String` provider name.
+`RateLimitName` labels a provider for diagnostics. On the server, it labels providers in rate limit events and metrics; on the client, it identifies the provider in `RateLimitRejectedException`. `RateLimitName` is not used to select providers or look them up. Provider names are optional: when omitted, Ktor generates a unique name for the server or client, such as `server-rate-limit-1` or `client-rate-limit-1`. Explicit names must be unique within that server or client. `RateLimitName.global` is reserved for the global provider. The old server `RateLimitName` is deprecated; the `rateLimit` functions that create providers on the server and client take an optional `String` provider name.
 
 ```kotlin
 @JvmInline
@@ -118,7 +118,7 @@ public class RateLimiterKey(
 )
 ```
 
-`State` represents a result of trying to consume tokens. `Available` means the limiter had enough tokens for the request. `Exhausted` means it did not.
+`State` represents a result of trying to consume tokens. `Available` means the limiter had enough tokens for the request. `Exhausted` means it did not and the bucket is exhausted.
 
 ```kotlin
 public sealed class State {
@@ -182,7 +182,7 @@ Applying the same provider to several routes or requests makes them share one li
 
 More than one provider can be applied to a route or a request. On the server, nested providers are applied in parent-to-child order. On the client, selected providers are applied in the call order. The global provider runs first. Applying the same handle multiple times has no additional effect.
 
-A global provider is configured separately. On the server, installing the `RateLimit` plugin is optional, unlike on the client, where it is required before creating or using provider handles.
+A global provider is configured separately. On the server, installing the `RateLimit` plugin is optional, unlike on the client, where it is required before creating or using providers.
 
 ## Incremental Refill ([KTOR-8024](https://youtrack.jetbrains.com/issue/KTOR-8024))
 
@@ -270,7 +270,7 @@ fun testRefillWithFakeTime() = testApplication {
 
 Tests that check timestamps can also supply a custom `Clock`. Advancing the time source controls refills, while the clock controls the timestamps.
 
-Propose deprecation of the old server overloads that take `clock: () -> Long`. Existing user code that passes only `limit` and `refillPeriod` will select the new overload by default.
+Propose deprecation of the old server overloads that take `clock: () -> Long`. Existing user code that passes only `limit` and `refillPeriod` parameters will select the new overload by default.
 
 ## Server Stats ([KTOR-8103](https://youtrack.jetbrains.com/issue/KTOR-8103))
 
@@ -512,11 +512,11 @@ public class RateLimitProvider {
 }
 ```
 
-The global provider applies to every outgoing request attempt. Invoking the handle returned by `client.rateLimit` in a request builder makes that provider apply to the request, so the request can be sent only if the provider's rate limiter  allows it. A request can select several providers, and the selection carries over to retries and redirects. Applying the same provider more than once has no additional effect.
+The global provider applies to every outgoing request attempt. Invoking the handle returned by `client.rateLimit` in a request builder makes that provider apply to the request, so the request can be sent only if the provider's rate limiter allows it. A request can select several providers, and the selection carries over to retries and redirects. Applying the same provider more than once has no additional effect.
 
 The plugin tries to consume tokens from the global provider first, then from each selected provider in the order they were selected. For each provider, the request key identifies the limiter and the request weight determines how many tokens to consume. The client sends the request only after all applicable limiters allow it. If a later limiter rejects the request, tokens consumed by earlier limiters stay spent.
 
-The server applies the same model to incoming requests, with routes selecting which providers apply after the global provider.
+The server applies the same model to incoming requests, with routes selecting which providers apply after the global provider if configured.
 
 The following example sends search requests as new queries arrive. The catalog API client has a global limit of 100 requests per minute, and the search limiter starts with 20 tokens and replenishes one every 3 seconds. Each search that passes both limits uses one token from each limiter.
 
@@ -559,7 +559,7 @@ With a `maxWaitTime` of 0 or negative, the request fails before joining the queu
 
 If a queued request is canceled, the plugin removes it from the queue. If it was at the front of the queue, the next request will try to consume tokens. Closing the client cancels all queued requests and their callers get `CancellationException`.
 
-A configuration block passed when invoking a provider's handle can override `maxWaitTime` for that request, including its retries and redirects. A `null` value resets the override. `global {}` overrides the global provider's wait time.
+A configuration block passed when invoking a provider's handle can override `maxWaitTime` for that request, including its retries and redirects. A `null` value resets the override. `global {}` can override the global provider's wait time.
 
 ```kotlin
 @KtorDsl
@@ -570,7 +570,7 @@ public class RateLimitRequestConfig {
 public fun HttpRequestBuilder.global(configure: RateLimitRequestConfig.() -> Unit)
 ```
 
-The `HttpRequestBuilder.global` sets a per-request override for the global provider’s `maxWaitTime`.
+The `HttpRequestBuilder.global` can set a per-request override for the global provider’s `maxWaitTime`.
 
 In the following example, the wait time is set to 0, so the status request fails immediately if the rate limiter doesn't have enough tokens.
 
